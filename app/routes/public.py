@@ -455,7 +455,7 @@ def order_payment_status(order_code: str):
 
     if remote_check and is_server_payment_verified(remote_check, allowed_mode=gw_cfg.mode):
         paid_paise = int(remote_check.get("amount_paise") or order["amount_paise"])
-        if paid_paise == order["amount_paise"]:
+        if order["amount_paise"] <= paid_paise <= order["amount_paise"] + 99:
             licence, _ = _finalize_verified_payment(
                 order_row=order,
                 gateway_reference=str(remote_check.get("transaction_ref") or remote_check.get("provider_order_id") or ""),
@@ -551,7 +551,7 @@ def sampattupay_webhook():
         approved_events.add("payment.test_approved")
 
     if event_name in approved_events:
-        # Enforce strict server-side amount verification
+        # Enforce strict server-side amount verification (allows SampattuPay Unique-Paise +0.01..+0.99 guard, never underpayment)
         if "amount_paise" in payload and payload["amount_paise"] is not None:
             paid_paise = int(payload["amount_paise"])
         elif "amount" in payload and payload["amount"] is not None:
@@ -559,7 +559,7 @@ def sampattupay_webhook():
         else:
             return jsonify({"ok": False, "error": "Webhook payload missing paid amount."}), 400
 
-        if paid_paise != order["amount_paise"]:
+        if not (order["amount_paise"] <= paid_paise <= order["amount_paise"] + 99):
             return jsonify(
                 {
                     "ok": False,
@@ -630,6 +630,47 @@ def sampattupay_webhook():
         return jsonify({"ok": True, "event_id": event_id, "status": next_status}), 200
 
     return jsonify({"ok": True, "event_id": event_id, "ignored_event": event_name}), 200
+
+
+@public_bp.get("/payment/success")
+def payment_success_redirect():
+    """Static Success Redirect URL for SampattuPay (?order_id=MBP-...&ref=...&utr=...)."""
+    order_code = str(
+        request.args.get("order_id") or request.args.get("merchant_order_id") or ""
+    ).strip().upper()
+    if not order_code:
+        return redirect(url_for("public.index"))
+
+    db = get_db()
+    order = row_to_dict(
+        db.execute("SELECT order_code, status FROM orders WHERE order_code = ?", (order_code,)).fetchone()
+    )
+    if not order:
+        return redirect(url_for("public.index"))
+
+    if order["status"] == "paid":
+        return redirect(url_for("public.success_page", order_code=order["order_code"]))
+
+    # Never trust query params alone — return to checkout with ?returning=1 to auto-poll backend verification
+    return redirect(url_for("public.checkout_page", order_code=order["order_code"], returning="1"))
+
+
+@public_bp.get("/payment/cancel")
+def payment_cancel_redirect():
+    """Static Cancel Redirect URL for SampattuPay (?order_id=MBP-...)."""
+    order_code = str(
+        request.args.get("order_id") or request.args.get("merchant_order_id") or ""
+    ).strip().upper()
+    if order_code:
+        db = get_db()
+        order = row_to_dict(
+            db.execute("SELECT order_code, status FROM orders WHERE order_code = ?", (order_code,)).fetchone()
+        )
+        if order:
+            if order["status"] == "paid":
+                return redirect(url_for("public.success_page", order_code=order["order_code"]))
+            return redirect(url_for("public.checkout_page", order_code=order["order_code"], cancelled="1"))
+    return redirect(url_for("public.index") + "#purchase")
 
 
 @public_bp.get("/success/<order_code>")

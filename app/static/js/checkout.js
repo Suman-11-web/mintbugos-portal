@@ -115,7 +115,7 @@
   function startPolling() {
     pollBackendStatus();
     if (!pollTimer) {
-      pollTimer = window.setInterval(pollBackendStatus, 4000);
+      pollTimer = window.setInterval(pollBackendStatus, 2500);
     }
   }
 
@@ -144,7 +144,9 @@
         sendClientHint(data);
       },
       onStay: function () {},
-      onCancel: function () {}
+      onCancel: function () {
+        setStatusBanner('warn', 'cancelled', 'payment was cancelled. Click Pay with SampattuPay whenever you are ready to retry.');
+      }
     };
 
     if (cfg.sdk.sessionToken) {
@@ -157,9 +159,23 @@
     startPolling();
   }
 
+  function initReturnState() {
+    var params = new URLSearchParams(window.location.search);
+    if (params.get('returning') === '1') {
+      updateStepper(3);
+      setStatusBanner('info', 'verifying', 'confirming your UPI payment with SampattuPay...');
+      startPolling();
+    } else if (params.get('cancelled') === '1') {
+      setStatusBanner('warn', 'cancelled', 'payment was cancelled. You can retry UPI checkout below.');
+    }
+  }
+
   if (launchBtn) launchBtn.addEventListener('click', launchSampattuPay);
   if (checkBtn) checkBtn.addEventListener('click', pollBackendStatus);
 
-  document.addEventListener('DOMContentLoaded', loadSampattuPaySdk);
+  document.addEventListener('DOMContentLoaded', function () {
+    loadSampattuPaySdk();
+    initReturnState();
+  });
   window.addEventListener('beforeunload', stopPolling);
 })();
