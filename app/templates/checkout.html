@@ -68,12 +68,6 @@
             Pay ₹{{ "{:,.0f}".format(order.amount_inr) }} with SampattuPay
           </button>
 
-          {% if sdk_config.checkoutUrl %}
-          <a href="{{ sdk_config.checkoutUrl }}" target="_blank" rel="noopener" class="btn btn-ghost">
-            Open Hosted Payment Page &nearr;
-          </a>
-          {% endif %}
-
           <button id="check-status-btn" type="button" class="btn btn-ghost">
             Check Payment Status
           </button>

@@ -130,9 +130,13 @@
     var sdk = window.PaymentGateway || window.PayLoom;
     if (!sdk || typeof sdk.pay !== 'function') return;
 
+    // Always invoke SampattuPay embed mode with apiKey + amount + orderId (never sessionToken)
+    // so GET /api/embed/<apiKey> creates a LiveCheckoutIntent, appears in Live Checkout Radar,
+    // and activates live AutoSync polling + automatic redirect on payment.
     var opts = {
       apiKey: cfg.sdk.apiKey,
       apiBaseUrl: cfg.sdk.apiBaseUrl,
+      amount: Number(cfg.amountInr),
       orderId: cfg.orderCode,
       title: cfg.productName + ' — Lifetime Licence',
       description: 'Order ' + cfg.orderCode,
@@ -148,12 +152,6 @@
         setStatusBanner('warn', 'cancelled', 'payment was cancelled. Click Pay with SampattuPay whenever you are ready to retry.');
       }
     };
-
-    if (cfg.sdk.sessionToken) {
-      opts.sessionToken = cfg.sdk.sessionToken;
-    } else {
-      opts.amount = Number(cfg.amountInr);
-    }
 
     sdk.pay(opts);
     startPolling();
