@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% block title %}Licence Ready — {{ order.order_code }} · MintBug Pro{% endblock %}
+{% block page_id %}success{% endblock %}
+
+{% block content %}
+<section class="section" style="padding-top: 52px;">
+  <div class="container">
+    <div class="glass-card" data-success-reveal style="max-width: 840px; margin: 0 auto;">
+      <div class="product-badge-row">
+        <span class="badge badge-emerald">Payment Verified</span>
+        <span class="badge badge-cyan">MintBug Pro · Lifetime Licence</span>
+      </div>
+
+      <h1 class="section-title" style="font-size: clamp(2rem, 4vw, 2.85rem); margin-bottom: 10px;">
+        Welcome to MintBug Pro.
+      </h1>
+      <p class="section-lead" style="margin-bottom: 20px;">
+        Thank you, {{ order.customer_name }}. Payment for order
+        <span class="mono" style="color: var(--text-primary);">{{ order.order_code }}</span>
+        has been confirmed and your workstation licence key is ready.
+      </p>
+
+      <!-- Official Licence Key Vault -->
+      <div class="licence-vault" data-success-reveal>
+        <div class="mono" style="font-size: 0.74rem; color: #a2aab8; text-transform: uppercase; letter-spacing: 0.1em;">
+          MintBug Pro Licence Key ({{ licence.status|upper }})
+        </div>
+        <div id="licence-key-display" class="licence-key-text">{{ licence.licence_key }}</div>
+        <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 10px;">
+          <button id="copy-licence-btn" type="button" class="btn btn-accent btn-sm">Copy Licence Key</button>
+          <span class="badge badge-neutral" style="background: rgba(255,255,255,0.08); color: #e2e8f0; border-color: rgba(255,255,255,0.16);">
+            Workstations: <strong id="seat-count" style="margin-left: 4px;">{{ licence.activation_count }}/{{ licence.max_activations }}</strong>
+          </span>
+        </div>
+      </div>
+
+      <!-- Receipt Details -->
+      <div class="kv-list" style="margin-top: 24px;">
+        <div class="kv-row">
+          <span class="kv-key">Licensed To</span>
+          <span class="kv-val">{{ order.customer_name }} (<span class="mono" style="font-size: 0.82rem;">{{ order.customer_email }}</span>)</span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">Amount Paid</span>
+          <span class="kv-val" style="color: var(--accent-emerald);">₹{{ "{:,.2f}".format(order.amount_inr) }} INR</span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">Payment Reference</span>
+          <span class="kv-val mono">{{ transaction.gateway_reference or 'Confirmed via SampattuPay' }}</span>
+        </div>
+        {% if transaction.utr %}
+        <div class="kv-row">
+          <span class="kv-key">UPI UTR</span>
+          <span class="kv-val mono">{{ transaction.utr }}</span>
+        </div>
+        {% endif %}
+        <div class="kv-row">
+          <span class="kv-key">Issued At (UTC)</span>
+          <span class="kv-val mono" style="font-size: 0.82rem;">{{ licence.issued_at }}</span>
+        </div>
+      </div>
+
+      <!-- Confirmation Email Status -->
+      <div style="margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border-subtle);">
+        <div class="product-badge-row" style="margin-bottom: 8px;">
+          <h3 style="font-size: 1.05rem;">Email Receipt</h3>
+          {% if email_log.delivery_mode == 'smtp' and email_log.status == 'sent' %}
+            <span class="badge badge-emerald">Sent to {{ email_log.recipient_email }}</span>
+          {% else %}
+            <span class="badge badge-neutral">Receipt Ready Below</span>
+          {% endif %}
+        </div>
+        <p class="form-note">
+          {% if email_log.delivery_mode == 'smtp' and email_log.status == 'sent' %}
+            A copy of your MintBug Pro licence key and receipt has been sent to <span class="mono">{{ email_log.recipient_email }}</span>.
+          {% else %}
+            Save or copy your licence key above for your records. You can also activate your first workstation right away below.
+          {% endif %}
+        </p>
+      </div>
+
+      <!-- Workstation Activation -->
+      <div style="margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border-subtle);">
+        <h3 style="font-size: 1.05rem; margin-bottom: 8px;">Activate a Workstation</h3>
+        <p class="form-note" style="margin-bottom: 14px;">
+          Bind your MintBug Pro licence to your workstation ID (up to {{ licence.max_activations }} devices).
+        </p>
+        <form id="activate-demo-form" style="display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px;">
+          <input id="device_label" class="input" type="text" placeholder="Device name (e.g. ThinkPad X1)" value="Primary Workstation" required />
+          <input id="machine_fp" class="input mono" type="text" placeholder="Machine ID" value="MBOS-{{ order.order_code[-4:] }}-X86" required />
+          <button type="submit" class="btn btn-primary">Activate</button>
+        </form>
+        <div id="activate-feedback" class="alert hidden"></div>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px;">
+        <a href="{{ url_for('public.index') }}" class="btn btn-ghost">&larr; Return to MintBug OS</a>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    const copyBtn = document.getElementById('copy-licence-btn');
+    const keyText = document.getElementById('licence-key-display')?.textContent.trim() || '';
+    if (copyBtn && keyText) {
+      copyBtn.addEventListener('click', async function () {
+        try {
+          await navigator.clipboard.writeText(keyText);
+          copyBtn.textContent = 'Copied to Clipboard';
+          setTimeout(() => { copyBtn.textContent = 'Copy Licence Key'; }, 2000);
+        } catch (e) {
+          copyBtn.textContent = 'Copy manually';
+        }
+      });
+    }
+
+    const actForm = document.getElementById('activate-demo-form');
+    const actFeedback = document.getElementById('activate-feedback');
+    if (actForm) {
+      actForm.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        actFeedback.classList.add('hidden');
+        const res = await fetch('/api/licences/activate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            licence_key: keyText,
+            device_label: document.getElementById('device_label').value.trim(),
+            machine_fingerprint: document.getElementById('machine_fp').value.trim(),
+            os_version: 'MintBug OS 3.0'
+          })
+        });
+        const data = await res.json();
+        actFeedback.className = 'alert ' + (data.ok ? 'alert-success' : 'alert-error');
+        actFeedback.textContent = data.message || 'Activation request completed.';
+        actFeedback.classList.remove('hidden');
+        if (data.ok) {
+          setTimeout(() => window.location.reload(), 900);
+        }
+      });
+    }
+  });
+</script>
+{% endblock %}

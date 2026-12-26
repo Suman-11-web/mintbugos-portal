@@ -1,0 +1,165 @@
+/**
+ * SampattuPay Checkout SDK Integration & Authoritative Backend Status Verification.
+ * Frontend SDK callbacks trigger server verification; licences are unlocked only when
+ * GET /api/orders/<order_code>/status confirms backend settlement.
+ */
+(function () {
+  'use strict';
+
+  var cfg = window.MINTBUG_CHECKOUT;
+  if (!cfg) return;
+
+  var sdkPill = document.getElementById('sdk-pill');
+  var launchBtn = document.getElementById('launch-pay-btn');
+  var checkBtn = document.getElementById('check-status-btn');
+  var statusBanner = document.getElementById('checkout-status-banner');
+  var pollTimer = null;
+
+  function updateStepper(activeStep) {
+    var items = document.querySelectorAll('#checkout-stepper .step-item');
+    items.forEach(function (item) {
+      var step = parseInt(item.getAttribute('data-step') || '1', 10);
+      item.classList.remove('active', 'done');
+      if (step < activeStep) {
+        item.classList.add('done');
+      } else if (step === activeStep) {
+        item.classList.add('active');
+        if (typeof window.gsap !== 'undefined' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          window.gsap.fromTo(item, { scale: 0.97 }, { scale: 1, duration: 0.35, ease: 'power2.out' });
+        }
+      }
+    });
+  }
+
+  function setStatusBanner(kind, statusLabel, detail) {
+    if (!statusBanner) return;
+    statusBanner.className = 'alert alert-' + kind;
+    statusBanner.innerHTML =
+      '<strong>Order Status:</strong> <span id="status-text" class="mono">' +
+      statusLabel.toUpperCase() +
+      '</span> — ' +
+      detail;
+  }
+
+  function loadSampattuPaySdk() {
+    if (!cfg.sdk || !cfg.sdk.configured) {
+      if (sdkPill) {
+        sdkPill.className = 'badge badge-amber';
+        sdkPill.textContent = 'Unavailable';
+      }
+      return;
+    }
+
+    var script = document.createElement('script');
+    script.src = cfg.sdk.sdkUrl;
+    script.async = true;
+    script.onload = function () {
+      if (sdkPill) {
+        sdkPill.className = 'badge badge-emerald';
+        sdkPill.textContent = 'Ready for UPI Payment';
+      }
+      if (launchBtn) launchBtn.disabled = false;
+    };
+    script.onerror = function () {
+      if (sdkPill) {
+        sdkPill.className = 'badge badge-rose';
+        sdkPill.textContent = 'Gateway Offline';
+      }
+    };
+    document.head.appendChild(script);
+  }
+
+  async function sendClientHint(payload) {
+    updateStepper(3);
+    setStatusBanner('info', 'verifying', 'confirming your UPI transaction with SampattuPay...');
+    try {
+      await fetch('/api/orders/' + encodeURIComponent(cfg.orderCode) + '/client-hint', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload || {})
+      });
+    } catch (_err) {}
+    startPolling();
+  }
+
+  async function pollBackendStatus() {
+    try {
+      var res = await fetch('/api/orders/' + encodeURIComponent(cfg.orderCode) + '/status', {
+        headers: { Accept: 'application/json' }
+      });
+      var data = await res.json();
+      if (!data || !data.ok) return;
+
+      if (data.verified && data.status === 'paid' && data.success_url) {
+        stopPolling();
+        updateStepper(4);
+        setStatusBanner('success', 'paid', 'payment verified! Preparing your MintBug Pro licence key...');
+        setTimeout(function () {
+          window.location.href = data.success_url;
+        }, 650);
+        return;
+      }
+
+      if (data.status === 'verifying') {
+        updateStepper(3);
+        setStatusBanner('info', 'verifying', 'confirming your UPI transaction...');
+      } else if (data.status === 'failed' || data.status === 'expired') {
+        stopPolling();
+        setStatusBanner('error', data.status, 'payment was not completed. Please try again.');
+      } else {
+        setStatusBanner('info', data.status || 'pending', 'awaiting UPI payment confirmation.');
+      }
+    } catch (_err) {}
+  }
+
+  function startPolling() {
+    pollBackendStatus();
+    if (!pollTimer) {
+      pollTimer = window.setInterval(pollBackendStatus, 4000);
+    }
+  }
+
+  function stopPolling() {
+    if (pollTimer) {
+      window.clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  function launchSampattuPay() {
+    var sdk = window.PaymentGateway || window.PayLoom;
+    if (!sdk || typeof sdk.pay !== 'function') return;
+
+    var opts = {
+      apiKey: cfg.sdk.apiKey,
+      apiBaseUrl: cfg.sdk.apiBaseUrl,
+      orderId: cfg.orderCode,
+      title: cfg.productName + ' — Lifetime Licence',
+      description: 'Order ' + cfg.orderCode,
+      customerName: cfg.customerName,
+      onPaid: function (data) {
+        sendClientHint(data);
+      },
+      onUtrSubmit: function (data) {
+        sendClientHint(data);
+      },
+      onStay: function () {},
+      onCancel: function () {}
+    };
+
+    if (cfg.sdk.sessionToken) {
+      opts.sessionToken = cfg.sdk.sessionToken;
+    } else {
+      opts.amount = Number(cfg.amountInr);
+    }
+
+    sdk.pay(opts);
+    startPolling();
+  }
+
+  if (launchBtn) launchBtn.addEventListener('click', launchSampattuPay);
+  if (checkBtn) checkBtn.addEventListener('click', pollBackendStatus);
+
+  document.addEventListener('DOMContentLoaded', loadSampattuPaySdk);
+  window.addEventListener('beforeunload', stopPolling);
+})();

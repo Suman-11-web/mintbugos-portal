@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% block title %}Checkout {{ order.order_code }} — MintBug Pro{% endblock %}
+{% block page_id %}checkout{% endblock %}
+
+{% block content %}
+<section class="section" style="padding-top: 48px;">
+  <div class="container">
+    <div style="margin-bottom: 22px;">
+      <a href="{{ url_for('public.index') }}" class="text-secondary" style="font-size: 0.88rem;">&larr; Back to MintBug OS</a>
+    </div>
+
+    <div class="section-header" style="margin-bottom: 28px;" data-hero-reveal>
+      <span class="section-kicker">Secure Checkout</span>
+      <h1 class="section-title" style="font-size: clamp(1.9rem, 3.6vw, 2.7rem);">Complete Your MintBug Pro Purchase</h1>
+      <p class="section-lead">
+        Order <span class="mono" style="color: var(--text-primary);">{{ order.order_code }}</span> ·
+        <strong>₹{{ "{:,.2f}".format(order.amount_inr) }}</strong> one-time licence.
+      </p>
+    </div>
+
+    <!-- Animated 4-Step Checkout Progress -->
+    <div class="stepper" id="checkout-stepper">
+      <div class="step-item done" data-step="1">
+        <div class="step-num">Step 01</div>
+        <div class="step-label">Order Created</div>
+      </div>
+      <div class="step-item active" data-step="2">
+        <div class="step-num">Step 02</div>
+        <div class="step-label">UPI Payment</div>
+      </div>
+      <div class="step-item" data-step="3">
+        <div class="step-num">Step 03</div>
+        <div class="step-label">Verification</div>
+      </div>
+      <div class="step-item" data-step="4">
+        <div class="step-num">Step 04</div>
+        <div class="step-label">Licence Ready</div>
+      </div>
+    </div>
+
+    <div class="purchase-grid">
+      <article class="glass-card" data-product-card>
+        <div class="product-badge-row">
+          <span class="badge badge-emerald">SampattuPay UPI</span>
+          <span id="sdk-pill" class="badge badge-neutral">Initializing Checkout...</span>
+        </div>
+
+        <h3 style="margin-bottom: 8px;">Pay ₹{{ "{:,.0f}".format(order.amount_inr) }} via UPI</h3>
+        <p class="text-secondary" style="font-size: 0.93rem; margin-bottom: 22px;">
+          Scan the dynamic UPI QR or open GPay, PhonePe, Paytm, or BHIM directly. Once confirmed,
+          your MintBug Pro licence key will unlock automatically.
+        </p>
+
+        {% if not sdk_config.configured %}
+        <div class="alert alert-warn" style="margin-bottom: 18px;">
+          Online UPI checkout is currently being finalized. Please try again shortly or contact support.
+        </div>
+        {% endif %}
+
+        <div style="display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 18px;">
+          <button
+            id="launch-pay-btn"
+            type="button"
+            class="btn btn-primary"
+            {% if not sdk_config.configured %}disabled{% endif %}
+            data-magnetic
+          >
+            Pay ₹{{ "{:,.0f}".format(order.amount_inr) }} with SampattuPay
+          </button>
+
+          {% if sdk_config.checkoutUrl %}
+          <a href="{{ sdk_config.checkoutUrl }}" target="_blank" rel="noopener" class="btn btn-ghost">
+            Open Hosted Payment Page &nearr;
+          </a>
+          {% endif %}
+
+          <button id="check-status-btn" type="button" class="btn btn-ghost">
+            Check Payment Status
+          </button>
+        </div>
+
+        <div id="checkout-status-banner" class="alert alert-info">
+          <strong>Order Status:</strong>
+          <span id="status-text" class="mono">{{ order.status|upper }}</span> — awaiting UPI payment confirmation.
+        </div>
+      </article>
+
+      <aside class="glass-card" data-product-card>
+        <span class="section-kicker" style="margin-bottom: 6px;">Order Summary</span>
+        <h3 style="margin-bottom: 4px;">{{ order.product_name }}</h3>
+        <p class="text-muted" style="font-size: 0.85rem;">{{ order.product_tagline }}</p>
+
+        <div class="kv-list">
+          <div class="kv-row">
+            <span class="kv-key">Order Code</span>
+            <span class="kv-val mono">{{ order.order_code }}</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-key">Buyer</span>
+            <span class="kv-val">{{ order.customer_name }}</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-key">Email</span>
+            <span class="kv-val mono" style="font-size: 0.82rem;">{{ order.customer_email }}</span>
+          </div>
+          {% if order.customer_organization %}
+          <div class="kv-row">
+            <span class="kv-key">Organization</span>
+            <span class="kv-val">{{ order.customer_organization }}</span>
+          </div>
+          {% endif %}
+          <div class="kv-row">
+            <span class="kv-key">Total Payable</span>
+            <span class="kv-val" style="font-size: 1.35rem; color: var(--accent-emerald);">₹{{ "{:,.2f}".format(order.amount_inr) }}</span>
+          </div>
+        </div>
+
+        <p class="form-note">
+          Secured end-to-end by SampattuPay. Your licence key is issued automatically after payment verification.
+        </p>
+      </aside>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  window.MINTBUG_CHECKOUT = {
+    orderCode: {{ order.order_code|tojson }},
+    amountInr: {{ order.amount_inr|tojson }},
+    productName: {{ order.product_name|tojson }},
+    customerName: {{ order.customer_name|tojson }},
+    sdk: {{ sdk_config|tojson }}
+  };
+</script>
+<script src="{{ url_for('static', filename='js/checkout.js') }}" defer></script>
+{% endblock %}

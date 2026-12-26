@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% block title %}Operations Console — MintBug OS{% endblock %}
+{% block page_id %}admin-dashboard{% endblock %}
+
+{% block content %}
+<section class="section" style="padding-top: 40px;">
+  <div class="container">
+    <div class="toolbar" style="margin-bottom: 26px;">
+      <div>
+        <span class="section-kicker" style="margin-bottom: 4px;">Private Operations &amp; Licensing</span>
+        <h1 class="section-title" style="font-size: clamp(1.7rem, 3vw, 2.3rem); margin-bottom: 4px;">MintBug Pro Admin Console</h1>
+        <p class="text-muted" style="font-size: 0.86rem;">
+          Signed in as <strong style="color: var(--text-primary);">{{ admin.full_name }}</strong>
+          (<span class="mono">{{ admin.email }}</span> · {{ admin.role }})
+        </p>
+      </div>
+
+      <div class="toolbar-group">
+        <button id="refresh-dashboard-btn" type="button" class="btn btn-ghost btn-sm">Refresh Data</button>
+        <form method="post" action="{{ url_for('admin.logout') }}" style="display: inline;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+          <button type="submit" class="btn btn-ghost btn-sm">Sign Out</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="kpi-grid" id="kpi-grid">
+      <div class="kpi-card" data-kpi>
+        <div class="kpi-label">Total Orders</div>
+        <div class="kpi-value" id="kpi-total-orders">—</div>
+      </div>
+      <div class="kpi-card" data-kpi>
+        <div class="kpi-label">Successful Payments</div>
+        <div class="kpi-value" id="kpi-paid" style="color: var(--accent-emerald);">—</div>
+      </div>
+      <div class="kpi-card" data-kpi>
+        <div class="kpi-label">Pending Payments</div>
+        <div class="kpi-value" id="kpi-pending" style="color: var(--accent-amber);">—</div>
+      </div>
+      <div class="kpi-card" data-kpi>
+        <div class="kpi-label">Generated Licences</div>
+        <div class="kpi-value" id="kpi-licences" style="color: var(--accent-cyan);">—</div>
+      </div>
+      <div class="kpi-card" data-kpi>
+        <div class="kpi-label">Verified Revenue</div>
+        <div class="kpi-value" id="kpi-revenue">—</div>
+      </div>
+    </div>
+
+    <div class="glass-card" style="padding: 22px;">
+      <div class="toolbar">
+        <div class="tab-bar" role="tablist">
+          <button type="button" class="tab-btn active" data-tab="orders">Orders &amp; Payments</button>
+          <button type="button" class="tab-btn" data-tab="licences">Licences &amp; Activations</button>
+          <button type="button" class="tab-btn" data-tab="customers">Customers</button>
+          <button type="button" class="tab-btn" data-tab="emails">Email Logs</button>
+        </div>
+
+        <div class="toolbar-group">
+          <input id="admin-search" class="input" type="search" placeholder="Search order, email, UTR, key..." style="width: 240px; padding: 9px 13px; font-size: 0.85rem;" />
+          <select id="order-status-filter" class="select" style="width: 155px; padding: 9px 12px; font-size: 0.85rem;">
+            <option value="all">All Orders</option>
+            <option value="paid">Paid</option>
+            <option value="pending">Pending</option>
+            <option value="verifying">Verifying</option>
+            <option value="failed">Failed</option>
+            <option value="expired">Expired</option>
+          </select>
+          <select id="licence-status-filter" class="select hidden" style="width: 155px; padding: 9px 12px; font-size: 0.85rem;">
+            <option value="all">All Licences</option>
+            <option value="active">Active</option>
+            <option value="suspended">Suspended</option>
+            <option value="revoked">Revoked</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="admin-toast" class="alert hidden" style="margin-top: 0; margin-bottom: 16px;"></div>
+
+      <div id="panel-orders" class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Order Code</th>
+              <th>Customer</th>
+              <th>Amount</th>
+              <th>Status</th>
+              <th>Gateway Ref / UTR</th>
+              <th>Licence Key</th>
+              <th>Created (UTC)</th>
+            </tr>
+          </thead>
+          <tbody id="orders-tbody">
+            <tr><td colspan="7" class="text-muted">Loading orders...</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div id="panel-licences" class="table-wrap hidden">
+        <table>
+          <thead>
+            <tr>
+              <th>Licence Key</th>
+              <th>Customer / Order</th>
+              <th>Status</th>
+              <th>Seats Activated</th>
+              <th>Issued (UTC)</th>
+              <th>Manage</th>
+            </tr>
+          </thead>
+          <tbody id="licences-tbody">
+            <tr><td colspan="6" class="text-muted">Loading licences...</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div id="panel-customers" class="table-wrap hidden">
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Phone</th>
+              <th>Organization</th>
+              <th>Orders (Paid)</th>
+              <th>Licences</th>
+            </tr>
+          </thead>
+          <tbody id="customers-tbody">
+            <tr><td colspan="6" class="text-muted">Loading customers...</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div id="panel-emails" class="table-wrap hidden">
+        <table>
+          <thead>
+            <tr>
+              <th>Order</th>
+              <th>Recipient</th>
+              <th>Subject</th>
+              <th>Mode</th>
+              <th>Status</th>
+              <th>Timestamp (UTC)</th>
+            </tr>
+          </thead>
+          <tbody id="emails-tbody">
+            <tr><td colspan="6" class="text-muted">Loading email logs...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  window.MINTBUG_ADMIN = {
+    csrfToken: {{ csrf_token()|tojson }},
+    baseUrl: {{ admin_prefix|tojson }}
+  };
+</script>
+<script src="{{ url_for('static', filename='js/admin.js') }}" defer></script>
+{% endblock %}
