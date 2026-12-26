@@ -544,7 +544,15 @@ def sampattupay_webhook():
 
     order = row_to_dict(db.execute("SELECT * FROM orders WHERE order_code = ?", (order_code,)).fetchone())
     if not order:
-        return jsonify({"ok": False, "error": f"Order {order_code} not found."}), 404
+        # Acknowledge webhooks for orders created outside MintBug OS (e.g. DEMO-... from shared gateways)
+        return jsonify(
+            {
+                "ok": True,
+                "event_id": event_id,
+                "ignored": "order_not_in_mintbug",
+                "order_code": order_code,
+            }
+        ), 200
 
     approved_events = {"payment.approved", "payment.confirmed"}
     if gw_cfg.mode == "test" and mode == "test":
