@@ -23,7 +23,7 @@ from app.auth import (
     require_csrf,
     verify_csrf_token,
 )
-from app.db import get_db, row_to_dict
+from app.db import db_transaction, get_db, row_to_dict
 from app.licensing import record_licence_activation, update_licence_status
 
 admin_bp = Blueprint("admin", __name__)
@@ -48,7 +48,7 @@ def login_submit():
         return render_template("admin_login.html", error="Invalid administrator email or password."), 401
 
     prefix = current_app.config.get("ADMIN_URL_PREFIX", "/mb-ops-7x9k")
-    next_url = request.args.get("next") or url_for("admin.dashboard")
+    next_url = request.form.get("next") or request.args.get("next") or url_for("admin.dashboard")
     if not next_url.startswith(prefix):
         next_url = url_for("admin.dashboard")
     return redirect(next_url)
@@ -225,7 +225,8 @@ def api_overview():
 
     email_rows = db.execute(
         """
-        SELECT e.id, e.recipient_email, e.subject, e.delivery_mode, e.status, e.created_at, o.order_code
+        SELECT e.id, e.recipient_email, e.subject, e.delivery_mode, e.status,
+               e.body_preview, e.error_message, e.created_at, o.order_code
         FROM email_logs e
         LEFT JOIN orders o ON o.id = e.order_id
         ORDER BY e.created_at DESC
@@ -295,3 +296,34 @@ def api_admin_record_activation(licence_id: int):
         ip_address=request.remote_addr or "",
     )
     return jsonify({"ok": ok, "message": msg, "activation": activation}), (200 if ok else 400)
+
+
+@admin_bp.delete("/api/orders/<int:order_id>")
+@admin_required
+@require_csrf
+def api_delete_order(order_id: int):
+    """Atomically delete an order and its linked licence, transactions, emails, webhooks, and orphan customer."""
+    db = get_db()
+    order = db.execute(
+        "SELECT id, order_code, customer_id FROM orders WHERE id = ?", (order_id,)
+    ).fetchone()
+    if not order:
+        return jsonify({"ok": False, "error": "Order not found."}), 404
+
+    order_code = order["order_code"]
+    customer_id = order["customer_id"]
+
+    with db_transaction(db):
+        db.execute("DELETE FROM software_licences WHERE order_id = ?", (order_id,))
+        db.execute("DELETE FROM payment_transactions WHERE order_id = ?", (order_id,))
+        db.execute("DELETE FROM email_logs WHERE order_id = ?", (order_id,))
+        db.execute("DELETE FROM webhook_events WHERE order_code = ?", (order_code,))
+        db.execute("DELETE FROM orders WHERE id = ?", (order_id,))
+
+        remaining = db.execute(
+            "SELECT COUNT(*) AS cnt FROM orders WHERE customer_id = ?", (customer_id,)
+        ).fetchone()["cnt"]
+        if remaining == 0:
+            db.execute("DELETE FROM customers WHERE id = ?", (customer_id,))
+
+    return jsonify({"ok": True, "deleted_order_code": order_code})

@@ -361,3 +361,130 @@ def test_stealth_admin_auth_and_licence_management(client):
     )
     assert suspend.status_code == 200
     assert suspend.get_json()["licence"]["status"] == "suspended"
+
+    # Delete order cascades cleanly (licence, payment, email, orphan customer)
+    order_id = data["orders"][0]["id"]
+    assert client.delete(f"{STEALTH_ADMIN_PREFIX}/api/orders/{order_id}").status_code == 403
+    del_resp = client.delete(
+        f"{STEALTH_ADMIN_PREFIX}/api/orders/{order_id}",
+        headers={"X-CSRF-Token": csrf_token},
+    )
+    assert del_resp.status_code == 200
+    assert del_resp.get_json()["deleted_order_code"] == order_code
+
+    after_del = client.get(f"{STEALTH_ADMIN_PREFIX}/api/overview").get_json()
+    assert after_del["metrics"]["total_orders"] == 0
+    assert after_del["metrics"]["generated_licences"] == 0
+    assert after_del["metrics"]["total_customers"] == 0
+
+
+def test_edge_cases_unique_paise_redirects_and_error_pages(client):
+    # 1. Branded HTML 404 vs JSON API 404
+    html_404 = client.get("/does-not-exist")
+    assert html_404.status_code == 404
+    assert "Page Not Found" in html_404.get_data(as_text=True)
+    assert STEALTH_ADMIN_PREFIX not in html_404.get_data(as_text=True)
+
+    api_404 = client.get("/api/does-not-exist")
+    assert api_404.status_code == 404
+    assert api_404.get_json()["ok"] is False
+
+    # 2. Unknown external order webhook (e.g. DEMO-...) returns 200 OK ignored
+    ext_payload = {
+        "event": "payment.approved",
+        "event_id": "evt_ext_demo_001",
+        "mode": "live",
+        "order_id": "DEMO-1798265477779",
+        "amount": 1,
+        "amount_paise": 100,
+    }
+    raw_ext = json.dumps(ext_payload).encode("utf-8")
+    ts_e, sig_e = _sign_webhook_v2(raw_ext, TEST_WEBHOOK_SECRET)
+    ext_resp = client.post(
+        "/api/webhooks/sampattupay",
+        data=raw_ext,
+        content_type="application/json",
+        headers={
+            "X-PayLoom-Event": "payment.approved",
+            "X-PayLoom-Event-Id": "evt_ext_demo_001",
+            "X-PayLoom-Timestamp": ts_e,
+            "X-PayLoom-Signature-V2": sig_e,
+            "X-PayLoom-Mode": "live",
+        },
+    )
+    assert ext_resp.status_code == 200
+    assert ext_resp.get_json()["ignored"] == "order_not_in_mintbug"
+
+    # 3. Create order & verify /payment/success before payment redirects safely to checkout?returning=1
+    order_code = client.post(
+        "/api/orders",
+        json={"full_name": "Kiran Rao", "email": "kiran@mintbugos.in"},
+    ).get_json()["order_code"]
+
+    pre_redirect = client.get(f"/payment/success?order_id={order_code}", follow_redirects=False)
+    assert pre_redirect.status_code == 302
+    assert f"/checkout/{order_code}?returning=1" in pre_redirect.headers["Location"]
+
+    cancel_redirect = client.get(f"/payment/cancel?order_id={order_code}", follow_redirects=False)
+    assert cancel_redirect.status_code == 302
+    assert f"/checkout/{order_code}?cancelled=1" in cancel_redirect.headers["Location"]
+
+    # 4. Test-mode webhook ignored in live mode
+    test_mode_payload = {
+        "event": "payment.approved",
+        "event_id": "evt_test_in_live_001",
+        "mode": "test",
+        "order_id": order_code,
+        "amount_paise": 149900,
+    }
+    raw_tm = json.dumps(test_mode_payload).encode("utf-8")
+    ts_tm, sig_tm = _sign_webhook_v2(raw_tm, TEST_WEBHOOK_SECRET)
+    tm_resp = client.post(
+        "/api/webhooks/sampattupay",
+        data=raw_tm,
+        content_type="application/json",
+        headers={
+            "X-PayLoom-Event": "payment.approved",
+            "X-PayLoom-Event-Id": "evt_test_in_live_001",
+            "X-PayLoom-Timestamp": ts_tm,
+            "X-PayLoom-Signature-V2": sig_tm,
+            "X-PayLoom-Mode": "test",
+        },
+    )
+    assert tm_resp.status_code == 200
+    assert tm_resp.get_json()["ignored"] == "test_mode_webhook_in_live"
+
+    # 5. Unique-Paise (+0.37) live webhook with null UTR & transaction_ref fallback succeeds
+    up_payload = {
+        "event": "payment.approved",
+        "event_id": "evt_unique_paise_001",
+        "mode": "live",
+        "order_id": order_code,
+        "transaction_ref": "PL20261226XYZ999",
+        "utr": None,
+        "amount": 1499.37,
+        "amount_paise": 149937,
+        "currency": "INR",
+    }
+    raw_up = json.dumps(up_payload).encode("utf-8")
+    ts_up, sig_up = _sign_webhook_v2(raw_up, TEST_WEBHOOK_SECRET)
+    up_resp = client.post(
+        "/api/webhooks/sampattupay",
+        data=raw_up,
+        content_type="application/json",
+        headers={
+            "X-PayLoom-Event": "payment.approved",
+            "X-PayLoom-Event-Id": "evt_unique_paise_001",
+            "X-PayLoom-Timestamp": ts_up,
+            "X-PayLoom-Signature-V2": sig_up,
+            "X-PayLoom-Mode": "live",
+        },
+    )
+    assert up_resp.status_code == 200
+    assert up_resp.get_json()["status"] == "paid"
+
+    # 6. /payment/success after payment redirects straight to /success/<order_code>
+    post_redirect = client.get(f"/payment/success?order_id={order_code}", follow_redirects=False)
+    assert post_redirect.status_code == 302
+    assert f"/success/{order_code}" in post_redirect.headers["Location"]
+

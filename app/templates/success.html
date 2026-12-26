@@ -85,12 +85,23 @@
         <p class="form-note" style="margin-bottom: 14px;">
           Bind your MintBug Pro licence to your workstation ID (up to {{ licence.max_activations }} devices).
         </p>
-        <form id="activate-demo-form" style="display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px;">
+        <form id="activate-workstation-form" class="activate-form">
           <input id="device_label" class="input" type="text" placeholder="Device name (e.g. ThinkPad X1)" value="Primary Workstation" required />
           <input id="machine_fp" class="input mono" type="text" placeholder="Machine ID" value="MBOS-{{ order.order_code[-4:] }}-X86" required />
-          <button type="submit" class="btn btn-primary">Activate</button>
+          <button id="activate-btn" type="submit" class="btn btn-primary">Activate</button>
         </form>
-        <div id="activate-feedback" class="alert hidden"></div>
+        <div id="activate-feedback" class="alert hidden" role="alert"></div>
+
+        {% if activations %}
+        <div class="kv-list" style="margin-top: 18px;">
+          {% for act in activations %}
+          <div class="kv-row">
+            <span class="kv-key">{{ act.device_label or 'Workstation' }} <span class="mono" style="font-size: 0.78rem;">({{ act.machine_fingerprint }})</span></span>
+            <span class="badge badge-emerald">{{ act.status }}</span>
+          </div>
+          {% endfor %}
+        </div>
+        {% endif %}
       </div>
 
       <div style="display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px;">
@@ -118,28 +129,44 @@
       });
     }
 
-    const actForm = document.getElementById('activate-demo-form');
+    const actForm = document.getElementById('activate-workstation-form');
+    const actBtn = document.getElementById('activate-btn');
     const actFeedback = document.getElementById('activate-feedback');
     if (actForm) {
       actForm.addEventListener('submit', async function (e) {
         e.preventDefault();
         actFeedback.classList.add('hidden');
-        const res = await fetch('/api/licences/activate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            licence_key: keyText,
-            device_label: document.getElementById('device_label').value.trim(),
-            machine_fingerprint: document.getElementById('machine_fp').value.trim(),
-            os_version: 'MintBug OS 3.0'
-          })
-        });
-        const data = await res.json();
-        actFeedback.className = 'alert ' + (data.ok ? 'alert-success' : 'alert-error');
-        actFeedback.textContent = data.message || 'Activation request completed.';
-        actFeedback.classList.remove('hidden');
-        if (data.ok) {
-          setTimeout(() => window.location.reload(), 900);
+        if (actBtn) {
+          actBtn.disabled = true;
+          actBtn.textContent = 'Activating...';
+        }
+        try {
+          const res = await fetch('/api/licences/activate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              licence_key: keyText,
+              device_label: document.getElementById('device_label').value.trim(),
+              machine_fingerprint: document.getElementById('machine_fp').value.trim(),
+              os_version: 'MintBug OS 3.0'
+            })
+          });
+          const data = await res.json();
+          actFeedback.className = 'alert ' + (data.ok ? 'alert-success' : 'alert-error');
+          actFeedback.textContent = data.message || 'Activation request completed.';
+          actFeedback.classList.remove('hidden');
+          if (data.ok) {
+            setTimeout(() => window.location.reload(), 900);
+            return;
+          }
+        } catch (err) {
+          actFeedback.className = 'alert alert-error';
+          actFeedback.textContent = 'Network error while activating workstation. Please try again.';
+          actFeedback.classList.remove('hidden');
+        }
+        if (actBtn) {
+          actBtn.disabled = false;
+          actBtn.textContent = 'Activate';
         }
       });
     }

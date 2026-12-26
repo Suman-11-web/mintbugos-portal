@@ -228,9 +228,9 @@ def db_transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
 
 def init_db(
     db_path: str,
-    admin_email: str = "admin@mintbug-demo.local",
+    admin_email: str = "admin@mintbugos.in",
     admin_password: str = "ChangeMeNow!2026",
-    admin_name: str = "Portal Administrator",
+    admin_name: str = "MintBug Administrator",
     pro_price_paise: int = 149900,
 ) -> None:
     """Initialize schema, apply supersede-safe upsert seeds, and optimize indexes."""

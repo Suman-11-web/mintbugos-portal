@@ -62,10 +62,11 @@
             id="launch-pay-btn"
             type="button"
             class="btn btn-primary"
-            {% if not sdk_config.configured %}disabled{% endif %}
+            disabled
+            data-label="Pay ₹{{ os_amount_display }} with SampattuPay"
             data-magnetic
           >
-            Pay ₹{{ "{:,.0f}".format(order.amount_inr) }} with SampattuPay
+            {% if sdk_config.configured %}Loading UPI Gateway...{% else %}Checkout Unavailable{% endif %}
           </button>
 
           <button id="check-status-btn" type="button" class="btn btn-ghost">

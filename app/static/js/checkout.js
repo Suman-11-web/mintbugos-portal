@@ -34,11 +34,16 @@
   function setStatusBanner(kind, statusLabel, detail) {
     if (!statusBanner) return;
     statusBanner.className = 'alert alert-' + kind;
-    statusBanner.innerHTML =
-      '<strong>Order Status:</strong> <span id="status-text" class="mono">' +
-      statusLabel.toUpperCase() +
-      '</span> — ' +
-      detail;
+    statusBanner.textContent = '';
+    var strong = document.createElement('strong');
+    strong.textContent = 'Order Status: ';
+    var span = document.createElement('span');
+    span.id = 'status-text';
+    span.className = 'mono';
+    span.textContent = String(statusLabel || '').toUpperCase();
+    statusBanner.appendChild(strong);
+    statusBanner.appendChild(span);
+    statusBanner.appendChild(document.createTextNode(' — ' + String(detail || '')));
   }
 
   function loadSampattuPaySdk() {
@@ -58,13 +63,23 @@
         sdkPill.className = 'badge badge-emerald';
         sdkPill.textContent = 'Ready for UPI Payment';
       }
-      if (launchBtn) launchBtn.disabled = false;
+      if (launchBtn) {
+        launchBtn.disabled = false;
+        if (launchBtn.getAttribute('data-label')) {
+          launchBtn.textContent = launchBtn.getAttribute('data-label');
+        }
+      }
     };
     script.onerror = function () {
       if (sdkPill) {
         sdkPill.className = 'badge badge-rose';
         sdkPill.textContent = 'Gateway Offline';
       }
+      if (launchBtn) {
+        launchBtn.disabled = true;
+        launchBtn.textContent = 'Gateway Unavailable';
+      }
+      setStatusBanner('error', 'offline', 'could not connect to SampattuPay UPI. Please refresh this page and try again.');
     };
     document.head.appendChild(script);
   }
@@ -149,6 +164,7 @@
       },
       onStay: function () {},
       onCancel: function () {
+        stopPolling();
         setStatusBanner('warn', 'cancelled', 'payment was cancelled. Click Pay with SampattuPay whenever you are ready to retry.');
       }
     };

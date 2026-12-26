@@ -18,10 +18,11 @@
 
       <form method="post" action="{{ url_for('admin.login_submit') }}" class="form-grid">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+        <input type="hidden" name="next" value="{{ request.args.get('next', '') }}" />
 
         <div class="field">
           <label for="admin-email">Administrator Email</label>
-          <input id="admin-email" name="email" type="email" class="input" placeholder="admin@mintbug-demo.local" required autocomplete="username" />
+          <input id="admin-email" name="email" type="email" class="input" placeholder="admin@mintbugos.in" required autocomplete="username" />
         </div>
 
         <div class="field">

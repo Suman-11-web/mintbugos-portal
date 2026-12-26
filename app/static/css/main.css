@@ -935,13 +935,34 @@ tbody tr:hover { background: var(--bg-subtle); }
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 14px;
 }
 
 .faq-item summary::-webkit-details-marker { display: none; }
+.faq-item summary::after {
+  content: '+';
+  font-family: var(--font-mono);
+  font-size: 1.2rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  transition: transform 0.2s ease, color 0.2s ease;
+}
+.faq-item[open] summary::after {
+  content: '−';
+  color: var(--accent-emerald);
+}
 .faq-item p {
   margin-top: 12px;
   color: var(--text-secondary);
   font-size: 0.93rem;
+}
+
+/* Workstation Activation Form */
+.activate-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 10px;
 }
 
 /* Footer */
@@ -983,7 +1004,8 @@ tbody tr:hover { background: var(--bg-subtle); }
   .hero { padding: 62px 0 46px; }
   .hero-metrics,
   .kpi-grid,
-  .stepper { grid-template-columns: 1fr; }
+  .stepper,
+  .activate-form { grid-template-columns: 1fr; }
   .glass-card { padding: 22px; }
 }
 

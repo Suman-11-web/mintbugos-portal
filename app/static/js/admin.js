@@ -54,7 +54,7 @@
   function renderOrders(orders) {
     var tbody = document.getElementById('orders-tbody');
     if (!orders.length) {
-      tbody.innerHTML = '<tr><td colspan="7" class="text-muted">No matching orders found.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="8" class="text-muted">No matching orders found.</td></tr>';
       return;
     }
     tbody.innerHTML = orders
@@ -75,6 +75,9 @@
           '<td class="mono" style="font-size:0.78rem;">' + refText + '</td>' +
           '<td>' + licText + '</td>' +
           '<td class="mono text-muted" style="font-size:0.76rem;">' + esc(o.created_at) + '</td>' +
+          '<td style="white-space:nowrap;">' +
+          '<button class="btn btn-ghost btn-sm" style="color:var(--accent-rose);" data-delete-order-id="' + o.id + '" data-delete-order-code="' + esc(o.order_code) + '">Delete</button>' +
+          '</td>' +
           '</tr>'
         );
       })
@@ -146,11 +149,16 @@
   function renderEmails(emails) {
     var tbody = document.getElementById('emails-tbody');
     if (!emails.length) {
-      tbody.innerHTML = '<tr><td colspan="6" class="text-muted">No email delivery logs yet.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="7" class="text-muted">No email delivery logs yet.</td></tr>';
       return;
     }
     tbody.innerHTML = emails
       .map(function (e) {
+        var previewId = 'email-preview-' + e.id;
+        var previewContent = esc(e.body_preview || 'No preview available.');
+        if (e.error_message) {
+          previewContent += '\n\nSMTP Error: ' + esc(e.error_message);
+        }
         return (
           '<tr>' +
           '<td class="mono">' + esc(e.order_code || '—') + '</td>' +
@@ -159,7 +167,9 @@
           '<td><span class="badge ' + badgeClass(e.delivery_mode) + '">' + esc(e.delivery_mode) + '</span></td>' +
           '<td><span class="badge ' + badgeClass(e.status) + '">' + esc(e.status) + '</span></td>' +
           '<td class="mono text-muted" style="font-size:0.76rem;">' + esc(e.created_at) + '</td>' +
-          '</tr>'
+          '<td><button class="btn btn-ghost btn-sm" data-toggle-email="' + previewId + '">View</button></td>' +
+          '</tr>' +
+          '<tr id="' + previewId + '" class="hidden"><td colspan="7"><div class="email-sim-box" style="margin-top:0;">' + previewContent + '</div></td></tr>'
         );
       })
       .join('');
@@ -219,6 +229,30 @@
     }
   }
 
+  async function deleteOrder(orderId, orderCode) {
+    if (!window.confirm('Delete order ' + orderCode + ' and its linked payment/licence records? This cannot be undone.')) {
+      return;
+    }
+    try {
+      var res = await fetch(baseUrl + '/api/orders/' + encodeURIComponent(orderId), {
+        method: 'DELETE',
+        headers: {
+          'X-CSRF-Token': adminCfg.csrfToken || '',
+          Accept: 'application/json'
+        }
+      });
+      var data = await res.json();
+      if (!res.ok || !data.ok) {
+        showToast('error', data.error || 'Could not delete order.');
+        return;
+      }
+      showToast('success', 'Deleted order ' + (data.deleted_order_code || orderCode) + '.');
+      loadOverview();
+    } catch (_err) {
+      showToast('error', 'Network error deleting order.');
+    }
+  }
+
   function switchTab(tabName) {
     document.querySelectorAll('.tab-btn').forEach(function (btn) {
       btn.classList.toggle('active', btn.getAttribute('data-tab') === tabName);
@@ -249,11 +283,28 @@
     if (refreshBtn) refreshBtn.addEventListener('click', loadOverview);
 
     document.addEventListener('click', function (e) {
-      var btn = e.target.closest('[data-lic-action]');
-      if (!btn) return;
-      var id = btn.getAttribute('data-lic-id');
-      var action = btn.getAttribute('data-lic-action');
-      if (id && action) updateLicenceStatus(id, action);
+      var licBtn = e.target.closest('[data-lic-action]');
+      if (licBtn) {
+        var id = licBtn.getAttribute('data-lic-id');
+        var action = licBtn.getAttribute('data-lic-action');
+        if (id && action) updateLicenceStatus(id, action);
+        return;
+      }
+      var delBtn = e.target.closest('[data-delete-order-id]');
+      if (delBtn) {
+        var orderId = delBtn.getAttribute('data-delete-order-id');
+        var orderCode = delBtn.getAttribute('data-delete-order-code') || '';
+        if (orderId) deleteOrder(orderId, orderCode);
+        return;
+      }
+      var emailBtn = e.target.closest('[data-toggle-email]');
+      if (emailBtn) {
+        var row = document.getElementById(emailBtn.getAttribute('data-toggle-email'));
+        if (row) {
+          row.classList.toggle('hidden');
+          emailBtn.textContent = row.classList.contains('hidden') ? 'View' : 'Hide';
+        }
+      }
     });
 
     loadOverview();

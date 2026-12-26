@@ -259,55 +259,11 @@ def create_order():
             (order_id, product["price_paise"], product["currency"], now, now),
         )
 
-    # Attempt real server-locked SampattuPay Checkout Session when credentials are configured
-    client = SampattuPayClient(gw_cfg)
-    session_res = client.create_checkout_session(
-        order_code=order_code,
-        amount_paise=product["price_paise"],
-        title=f"{product['name']} — One-Time Licence",
-        description=f"Order {order_code} · Lifetime Updates",
-        customer_name=full_name,
-        customer_email=email,
-        customer_phone=phone,
-    )
-
-    if session_res.get("ok"):
-        with db_transaction(db):
-            db.execute(
-                """
-                UPDATE orders
-                SET sampattupay_session_token = ?,
-                    sampattupay_status_token = ?,
-                    sampattupay_checkout_url = ?,
-                    sampattupay_status_url = ?,
-                    updated_at = ?
-                WHERE id = ?
-                """,
-                (
-                    session_res.get("session_token", ""),
-                    session_res.get("status_token", ""),
-                    session_res.get("checkout_url", ""),
-                    session_res.get("status_url", ""),
-                    utc_now(),
-                    order_id,
-                ),
-            )
-            db.execute(
-                """
-                UPDATE payment_transactions
-                SET gateway_session_token = ?, updated_at = ?
-                WHERE order_id = ?
-                """,
-                (session_res.get("session_token", ""), utc_now(), order_id),
-            )
-
     return jsonify(
         {
             "ok": True,
             "order_code": order_code,
             "checkout_page_url": url_for("public.checkout_page", order_code=order_code),
-            "sampattupay_session_created": bool(session_res.get("ok")),
-            "gateway_notice": None if session_res.get("ok") else session_res.get("error"),
         }
     ), 201
 
@@ -559,6 +515,9 @@ def sampattupay_webhook():
         approved_events.add("payment.test_approved")
 
     if event_name in approved_events:
+        if gw_cfg.mode == "live" and mode != "live":
+            return jsonify({"ok": True, "event_id": event_id, "ignored": "test_mode_webhook_in_live"}), 200
+
         # Enforce strict server-side amount verification (allows SampattuPay Unique-Paise +0.01..+0.99 guard, never underpayment)
         if "amount_paise" in payload and payload["amount_paise"] is not None:
             paid_paise = int(payload["amount_paise"])
@@ -578,7 +537,7 @@ def sampattupay_webhook():
         customer_obj = payload.get("customer") or {}
         licence, email_log = _finalize_verified_payment(
             order_row=order,
-            gateway_reference=str(payload.get("reference_code") or ""),
+            gateway_reference=str(payload.get("reference_code") or payload.get("transaction_ref") or ""),
             utr=str(payload.get("utr") or ""),
             method=str(payload.get("method") or "upi"),
             verification_source=f"webhook:{event_name}:{reason}",

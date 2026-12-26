@@ -51,10 +51,39 @@ def create_app(test_config: dict | None = None) -> Flask:
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         return response
 
+    from flask import jsonify, render_template, request
     from app.routes.public import public_bp
     from app.routes.admin import admin_bp
 
     app.register_blueprint(public_bp)
     app.register_blueprint(admin_bp, url_prefix=app.config["ADMIN_URL_PREFIX"])
+
+    @app.errorhandler(404)
+    def handle_not_found(_err):
+        if request.path.startswith("/api/") or request.is_json:
+            return jsonify({"ok": False, "error": "Resource not found."}), 404
+        return (
+            render_template(
+                "error.html",
+                code=404,
+                title="Page Not Found",
+                message="The page you are looking for does not exist or has been moved.",
+            ),
+            404,
+        )
+
+    @app.errorhandler(500)
+    def handle_server_error(_err):
+        if request.path.startswith("/api/") or request.is_json:
+            return jsonify({"ok": False, "error": "An unexpected server error occurred."}), 500
+        return (
+            render_template(
+                "error.html",
+                code=500,
+                title="Something Went Wrong",
+                message="We hit an unexpected issue while processing your request. Please try again shortly.",
+            ),
+            500,
+        )
 
     return app
